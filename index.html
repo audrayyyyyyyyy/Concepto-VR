@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>Concepto - Master DSA with Immersive VR</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+      /* Custom styles for the VR/Dark Theme */
+      :root {
+        --primary-color: #ff6e40; /* Vibrant Orange/Red accent */
+        --bg-dark: #0f172a; /* Deep dark blue-gray */
+        --text-light: #f1f5f9; /* Light text */
+        --card-bg: #1e293b; /* Slightly lighter dark for cards */
+      }
+      body {
+        font-family: "Inter", sans-serif;
+        background-color: var(--bg-dark);
+        color: var(--text-light);
+      }
+      .accent-button {
+        background-color: var(--primary-color);
+        color: white;
+        transition: background-color 0.3s, transform 0.1s;
+      }
+      .accent-button:hover {
+        background-color: #ff5722;
+        transform: translateY(-1px);
+      }
+      .nav-link {
+        transition: color 0.2s, border-bottom 0.2s;
+        padding-bottom: 4px;
+      }
+      .nav-link:hover,
+      .nav-link.active {
+        color: var(--primary-color);
+        border-bottom: 2px solid var(--primary-color);
+      }
+      .hero-bg {
+        /* Using the uploaded VR Environment image with a dark overlay */
+        background: linear-gradient(
+            135deg,
+            rgba(15, 23, 42, 0.95),
+            rgba(0, 0, 0, 0.5)
+          ),
+          url("bg 2.png");
+        background-size: cover;
+        background-position: center;
+      }
+    </style>
+  </head>
+
+  <body class="antialiased">
+    <!-- Firebase SDK Imports and Initialization -->
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+      import {
+        getAuth,
+        signInAnonymously,
+        signInWithCustomToken,
+        onAuthStateChanged,
+        signOut,
+        createUserWithEmailAndPassword,
+        signInWithEmailAndPassword,
+      } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+      import {
+        getFirestore,
+        collection,
+        doc,
+        onSnapshot,
+        setDoc,
+        setLogLevel,
+      } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+      setLogLevel("debug");
+
+      // --- Global Environment Variable Access ---
+      const appId =
+        typeof __app_id !== "undefined" ? __app_id : "default-app-id";
+      const firebaseConfig = JSON.parse(
+        typeof __firebase_config !== "undefined" ? __firebase_config : "{}"
+      );
+      const initialAuthToken =
+        typeof __initial_auth_token !== "undefined"
+          ? __initial_auth_token
+          : null;
+
+      let appInstance, db, auth;
+      let userId = null;
+      let isAuthReady = false;
+
+      // Mock Firestore function to simulate purchase tracking
+      const loadMockPurchases = () => {
+        if (!db || !userId) return;
+
+        const collectionPath = `artifacts/${appId}/users/${userId}/purchases`;
+        const userPurchaseRef = doc(
+          collection(db, collectionPath),
+          "concepto_dsa_app"
+        );
+
+        onSnapshot(
+          userPurchaseRef,
+          (docSnap) => {
+            if (docSnap.exists()) {
+              console.log("[Purchases] User Purchase Status: OWNED");
+              window.app.updatePurchaseStatus(true);
+            } else {
+              console.log("[Purchases] User Purchase Status: NOT OWNED");
+              window.app.updatePurchaseStatus(false);
+            }
+          },
+          (error) => {
+            console.error(
+              "[Purchases] Firestore Purchase Snapshot Error:",
+              error
+            );
+          }
+        );
+      };
+
+      const initFirebase = async () => {
+        try {
+          if (Object.keys(firebaseConfig).length === 0) {
+            console.error("Firebase configuration is missing.");
+            return;
+          }
+
+          // 1. Initialize Firebase App
+          appInstance = initializeApp(firebaseConfig);
+          db = getFirestore(appInstance);
+          auth = getAuth(appInstance);
+
+          // 2. Set up Auth State Listener and Sign In
+          onAuthStateChanged(auth, (user) => {
+            isAuthReady = true;
+            // --- Define "signed in" as only non-anonymous users for UI purposes ---
+            const isRegisteredUser = user && !user.isAnonymous;
+
+            console.log("------------------------------------------");
+            console.log("--- onAuthStateChanged Fired ---");
+            console.log("User Exists:", !!user);
+            console.log("Is Anonymous:", user ? user.isAnonymous : "N/A");
+            console.log("Is Registered User (UI State):", isRegisteredUser);
+            console.log("------------------------------------------");
+
+            if (isRegisteredUser) {
+              userId = user.uid;
+              window.app.updateAuthUI(true);
+              loadMockPurchases();
+            } else if (user) {
+              // This path is taken when the user signs out (becomes anonymous) or on initial anonymous sign-in
+              userId = user.uid;
+              window.app.updateAuthUI(false); // UI switches to Sign In / Sign Up
+              window.app.updatePurchaseStatus(false); // Clear purchases
+            } else {
+              // Fallback for truly signed out state (should be rare)
+              userId = crypto.randomUUID();
+              window.app.updateAuthUI(false);
+              window.app.updatePurchaseStatus(false);
+            }
+
+            // Always re-render page and update footer ID after state change
+            window.app.updateAuthFooter();
+            window.app.renderPage(window.app.currentPage);
+          });
+
+          // 3. Initial Sign-in attempt (This sets up the anonymous session)
+          if (initialAuthToken) {
+            await signInWithCustomToken(auth, initialAuthToken);
+            console.log("Signed in with custom token.");
+          } else {
+            await signInAnonymously(auth);
+            console.log("Signed in anonymously.");
+          }
+
+          // Expose instances globally for other JS functions
+          window.firebase = {
+            db,
+            auth,
+            getUserId: () => userId,
+            getAppId: () => appId,
+          };
+        } catch (error) {
+          console.error("Firebase Initialization Error:", error);
+        }
+      };
+
+      // Start initialization
+      initFirebase();
+    </script>
+
+    <!-- Navigation Header -->
+    <header class="sticky top-0 z-50 bg-gray-900/90 backdrop-blur-sm shadow-lg">
+      <div
+        class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center"
+      >
+        <div class="flex items-center space-x-2">
+          <svg
+            class="w-6 h-6 text-orange-500"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M9.75 17L9 20l-1 1h8l-1-1v-3m-6.495-2.5A7.488 7.488 0 0012 15a7.488 7.488 0 00-3.505-2.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+            ></path>
+          </svg>
+          <span class="text-2xl font-bold text-white tracking-wider"
+            >Concepto
+          </span>
+        </div>
+        <nav class="hidden md:flex space-x-6 text-gray-300 font-medium">
+          <a href="#" class="nav-link" data-page="home">Home</a>
+          <a href="#" class="nav-link" data-page="marketplace">Marketplace</a>
+          <a href="#" class="nav-link" data-page="faq">FAQ</a>
+          <a href="#" class="nav-link" data-page="about">About Us</a>
+        </nav>
+        <div class="flex items-center space-x-4">
+          <button
+            id="auth-btn"
+            class="bg-gray-700 hover:bg-gray-600 text-white font-semibold py-2 px-4 rounded-xl text-sm transition"
+            onclick="app.showModal('auth-modal')"
+          >
+            Sign In
+          </button>
+          <button
+            class="accent-button font-semibold py-2 px-4 rounded-xl text-sm hidden md:inline-block"
+            onclick="app.renderPage('marketplace')"
+          >
+            Buy Now
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main id="app-content" class="min-h-screen pt-4 pb-20"></main>
+
+    <!-- Footer -->
+    <footer class="bg-gray-800 text-gray-400 py-10">
+      <div
+        class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-4 gap-8"
+      >
+        <!-- Column 1: Concepto Mission -->
+        <div class="space-y-4">
+          <h4 class="text-lg font-semibold text-white">Concepto</h4>
+          <p class="text-sm">
+            Our mission is to revolutionize DSA education, turning abstract code
+            into tangible, immersive VR experiences for true mastery.
+          </p>
+          <div class="flex space-x-3">
+            <button class="text-gray-400 hover:text-white transition">
+              <svg
+                class="w-5 h-5"
+                fill="currentColor"
+                viewBox="0 0 24 24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M12 2C6.477 2 2 6.477 2 12c0 4.991 3.656 9.126 8.438 9.879v-6.988h-2.54V12h2.54V9.797c0-2.506 1.492-3.89 3.777-3.89 1.094 0 2.238.195 2.238.195v2.46h-1.26c-1.243 0-1.63.774-1.63 1.571V12h2.77l-.443 2.891h-2.327v6.988C18.344 21.126 22 16.991 22 12c0-5.523-4.477-10-10-10z"
+                ></path>
+              </svg>
+            </button>
+            <button class="text-gray-400 hover:text-white transition">
+              <svg
+                class="w-5 h-5"
+                fill="currentColor"
+                viewBox="0 0 24 24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M22 4.01c-.722.323-1.492.542-2.316.643.834-.5 1.472-1.29 1.77-2.23-.785.46-1.65.795-2.57.973-.74-.79-1.79-1.28-2.96-1.28-2.23 0-4.04 1.81-4.04 4.04 0 .317.034.628.1.926-3.366-.17-6.353-1.77-8.35-4.2s-2.06-5.83-2.06-5.83c-.352.6-.554 1.284-.554 2.01 0 1.4.71 2.64 1.79 3.36-1.26-.04-2.43-.39-3.46-.95.006.01.006.02.006.03 0 1.95 1.39 3.57 3.25 3.94-.34.09-.7.136-1.07.136-.26 0-.5-.025-.74-.07.51 1.61 2.01 2.78 3.77 2.82-1.39 1.1-3.14 1.76-5.06 1.76-.33 0-.66-.02-.98-.06 1.8 1.17 3.94 1.85 6.23 1.85 7.47 0 11.54-6.19 11.54-11.54 0-.176-.003-.35-.01-.52.8-.57 1.49-1.29 2.04-2.09z"
+                ></path>
+              </svg>
+            </button>
+            <button class="text-gray-400 hover:text-white transition">
+              <svg
+                class="w-5 h-5"
+                fill="currentColor"
+                viewBox="0 0 24 24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path
+                  d="M2.037 11.777l10.875 3.75 3.75 10.875 7.625-22.5-22.5 7.625zM12.98 12.02l-1.92 5.56-1.92-5.56 5.56-1.92 5.56 1.92-5.56 1.92z"
+                ></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Column 2: Contact Details -->
+        <div class="space-y-4">
+          <h4 class="text-lg font-semibold text-white">Contact</h4>
+          <p class="text-sm">
+            Email:
+            <a href="mailto:support@concepto.ph" class="hover:text-orange-400"
+              >support@concepto.ph</a
+            >
+          </p>
+          <p class="text-sm">Phone: +63 976032765</p>
+          <p class="text-sm">Location: Batac City, Ilocos Norte, Philippines</p>
+          <div id="user-id-display" class="text-xs p-2 bg-gray-700 rounded-md">
+            Auth ID: Loading...
+          </div>
+        </div>
+
+        <!-- Column 3: Site Map & Legal -->
+        <div class="space-y-4">
+          <h4 class="text-lg font-semibold text-white">Quick Links</h4>
+          <ul class="space-y-2 text-sm">
+            <li>
+              <a
+                href="#"
+                onclick="app.renderPage('home')"
+                class="hover:text-orange-400"
+                >Home</a
+              >
+            </li>
+            <li>
+              <a
+                href="#"
+                onclick="app.renderPage('marketplace')"
+                class="hover:text-orange-400"
+                >Marketplace</a
+              >
+            </li>
+            <li>
+              <a
+                href="#"
+                onclick="app.renderPage('faq')"
+                class="hover:text-orange-400"
+                >FAQ</a
+              >
+            </li>
+            <li>
+              <a
+                href="#"
+                onclick="app.renderPage('about')"
+                class="hover:text-orange-400"
+                >About Us</a
+              >
+            </li>
+          </ul>
+        </div>
+
+        <!-- Column 4: Ad Placement (Monetization) -->
+        <div class="space-y-4">
+          <h4 class="text-lg font-semibold text-white">ADVERTISEMENT</h4>
+          <div
+            class="p-4 bg-gray-700 border border-gray-600 rounded-xl text-center text-sm"
+          >
+            <p class="font-bold text-orange-400 mb-2">Upgrade Your VR Gear!</p>
+            <p>
+              Find the perfect headset for your Concepto journey. (Subtle,
+              non-intrusive ad space)
+            </p>
+          </div>
+        </div>
+      </div>
+      <div class="mt-8 text-center text-sm text-gray-500">
+        &copy; 2025 Concepto. All rights reserved.
+      </div>
+    </footer>
+
+    <!-- Modals -->
+
+    <!-- Authentication Modal -->
+    <div
+      id="auth-modal"
+      class="hidden fixed inset-0 z-[100] bg-black bg-opacity-70 flex items-center justify-center transition-opacity"
+      onclick="if(event.target.id === 'auth-modal') app.hideModal('auth-modal')"
+    >
+      <div
+        class="bg-card-bg p-8 rounded-xl shadow-2xl w-full max-w-md mx-4 transform transition-all"
+        style="background-color: var(--card-bg)"
+      >
+        <h3 class="text-2xl font-bold text-white mb-4" id="auth-modal-title">
+          Account Access
+        </h3>
+        <p class="text-gray-400 mb-6" id="auth-modal-subtitle">
+          Manage your purchase and access exclusive previews.
+        </p>
+
+        <div id="modal-content">
+          <!-- Content will be filled by JS based on auth state -->
+        </div>
+
+        <div class="flex justify-end mt-6">
+          <button
+            onclick="app.hideModal('auth-modal')"
+            class="text-gray-400 hover:text-white transition"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Buy Confirmation Modal -->
+    <div
+      id="buy-modal"
+      class="hidden fixed inset-0 z-[100] bg-black bg-opacity-70 flex items-center justify-center transition-opacity"
+      onclick="if(event.target.id === 'buy-modal') app.hideModal('buy-modal')"
+    >
+      <div
+        class="bg-card-bg p-8 rounded-xl shadow-2xl w-full max-w-md mx-4 transform transition-all"
+        style="background-color: var(--card-bg)"
+      >
+        <h3 class="text-2xl font-bold text-white mb-4">Confirm Purchase</h3>
+        <p class="text-gray-300 mb-2">You are about to purchase the full:</p>
+        <p class="text-3xl font-extrabold text-orange-500 mb-6">
+          Concepto VR DSA Suite
+        </p>
+        <div
+          class="flex justify-between items-center bg-gray-700 p-4 rounded-lg mb-6"
+        >
+          <span class="text-xl text-white">Total:</span>
+          <span class="text-3xl font-bold text-white">₱300.00</span>
+        </div>
+        <p class="text-sm text-gray-400 mb-6">
+          By clicking "Confirm & Pay", you agree to the Terms of Service. This
+          is a mock transaction for demonstration purposes only.
+        </p>
+        <div class="flex justify-between space-x-4">
+          <button
+            onclick="app.hideModal('buy-modal')"
+            class="flex-1 border border-gray-600 text-gray-300 hover:bg-gray-700 py-3 rounded-xl font-semibold transition"
+          >
+            Cancel
+          </button>
+          <button
+            onclick="app.handleMockPurchase()"
+            class="flex-1 accent-button py-3 rounded-xl font-semibold"
+          >
+            Confirm & Pay
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // Data for the website
+      const lessonData = [
+        {
+          id: 1,
+          name: "Arrays",
+          category: "Data Structures",
+          desc: "Physically walk through memory index blocks and insert/delete data.",
+          img: "https://placehold.co/400x200/ff6e40/ffffff?text=3D+Array",
+        },
+        {
+          id: 2,
+          name: "Stack",
+          category: "Data Structures",
+          desc: "Push and pop data blocks by hand gestures in a LIFO environment.",
+          img: "https://placehold.co/400x200/0f172a/ffffff?text=VR+Stack",
+        },
+        {
+          id: 3,
+          name: "Lists",
+          category: "Data Structures",
+          desc: "Visually rewire the pointers between linked list nodes.",
+          img: "https://placehold.co/400x200/ff6e40/ffffff?text=Linked+List",
+        },
+        {
+          id: 4,
+          name: "Dictionary",
+          category: "Data Structures",
+          desc: "Hashing visualized as data being physically slotted into buckets.",
+          img: "https://placehold.co/400x200/0f172a/ffffff?text=Hashing+Table",
+        },
+        {
+          id: 5,
+          name: "Queue",
+          category: "Data Structures",
+          desc: "FIFO visualization with data flowing through a line.",
+          img: "https://placehold.co/400x200/ff6e40/ffffff?text=VR+Queue",
+        },
+        {
+          id: 6,
+          name: "Bubble Sort",
+          category: "Algorithms",
+          desc: "Watch data elements physically 'bubble up' to their correct position.",
+          img: "https://placehold.co/400x200/0f172a/ffffff?text=Bubble+Sort+VR",
+        },
+        {
+          id: 7,
+          name: "Quick Sort",
+          category: "Algorithms",
+          desc: "Interact with the 'pivot' element and see partitions happen in 3D space.",
+          img: "https://placehold.co/400x200/ff6e40/ffffff?text=Quick+Sort+VR",
+        },
+        {
+          id: 8,
+          name: "Merge Sort",
+          category: "Algorithms",
+          desc: "See data arrays visually split and merge back together.",
+          img: "https://placehold.co/400x200/ff6e40/ffffff?text=Merge+Sort+VR",
+        },
+        {
+          id: 9,
+          name: "Breadth-first Search",
+          category: "Algorithms",
+          desc: "Trace the pathfinding through a 3D graph/maze, layer by layer.",
+          img: "https://placehold.co/400x200/ff6e40/ffffff?text=BFS+Graph",
+        },
+        {
+          id: 10,
+          name: "Depth-first Search",
+          category: "Algorithms",
+          desc: "Explore the deepest path first in a complex 3D tree structure.",
+          img: "https://placehold.co/400x200/0f172a/ffffff?text=DFS+Tree",
+        },
+      ];
+
+      const faqData = [
+        {
+          q: "What is Concepto VR?",
+          a: "Concepto VR is an educational suite that teaches Data Structures and Algorithms (DSA) by allowing you to step inside the concepts using Virtual Reality. You can physically interact with arrays, linked lists, and sorting algorithms.",
+        },
+        {
+          q: "Which VR headsets are supported?",
+          a: "We currently support all major standalone VR headsets, including Meta Quest 2, 3, and Pro, as well as PC VR systems running SteamVR.",
+        },
+        {
+          q: "Is the purchase a subscription?",
+          a: "No. The ₱300.00 price is a one-time purchase that grants you permanent, lifetime access to the entire Concepto DSA Suite and all future updates.",
+        },
+        {
+          q: "Can I try a lesson for free?",
+          a: "Yes, we offer a free demo that covers the basic concept of a Stack and an introduction to Bubble Sort. You can access the demo on our marketplace page.",
+        },
+        {
+          q: "What programming language is covered?",
+          a: "The lessons are language-agnostic. They focus on the fundamental logic and visualization of the data structures and algorithms, which apply to any programming language (Python, Java, C++, etc.).",
+        },
+      ];
+
+      const app = {
+        currentPage: "home",
+        hasPurchased: false,
+        authFormMode: "login", // 'login' or 'signup'
+
+        // --- UI Management ---
+        showModal(id) {
+          document.getElementById(id).classList.remove("hidden");
+          document.body.style.overflow = "hidden";
+          if (id === "auth-modal") {
+            // Only reset mode to login if no registered user is signed in
+            const auth = window.firebase?.auth;
+            const user = auth?.currentUser;
+            if (!user || user.isAnonymous) {
+              this.authFormMode = "login";
+            }
+            this.updateAuthModalContent();
+          }
+        },
+
+        hideModal(id) {
+          document.getElementById(id).classList.add("hidden");
+          document.body.style.overflow = "auto";
+        },
+
+        // --- Page Rendering (omitted for brevity) ---
+        renderPage(page) {
+          if (page) this.currentPage = page;
+          const content = document.getElementById("app-content");
+          const navLinks = document.querySelectorAll(".nav-link");
+
+          // Update navigation active state
+          navLinks.forEach((link) => {
+            link.classList.remove("active");
+            if (link.getAttribute("data-page") === this.currentPage) {
+              link.classList.add("active");
+            }
+          });
+
+          switch (this.currentPage) {
+            case "marketplace":
+              content.innerHTML = this.renderMarketplace();
+              break;
+            case "faq":
+              content.innerHTML = this.renderFAQ();
+              break;
+            case "about":
+              content.innerHTML = this.renderAboutUs();
+              break;
+            case "home":
+            default:
+              content.innerHTML = this.renderHome();
+              break;
+          }
+        },
+
+        // --- FAQ Page Content (omitted for brevity) ---
+        renderFAQ() {
+          const faqHtml = faqData
+            .map(
+              (item, index) => `
+                    <div class="border-b border-gray-700 py-6">
+                        <button class="flex justify-between items-center w-full text-left font-semibold text-xl text-white hover:text-orange-400" 
+                                onclick="app.toggleFaqAnswer('faq-${index}')">
+                            ${item.q}
+                            <svg id="faq-icon-${index}" class="w-6 h-6 transform transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </button>
+                        <div id="faq-${index}" class="mt-3 text-gray-400 max-h-0 overflow-hidden transition-all duration-500 ease-in-out">
+                            <p class="py-2 pl-4 border-l-2 border-orange-500">${item.a}</p>
+                        </div>
+                    </div>
+                `
+            )
+            .join("");
+
+          return `
+                    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+                        <h2 class="text-5xl font-extrabold text-white mb-4 text-center">Frequently Asked Questions</h2>
+                        <p class="text-xl text-gray-400 mb-10 text-center">Everything you need to know about Concepto VR.</p>
+                        <div class="mt-8 bg-card-bg p-8 rounded-xl shadow-2xl">
+                            ${faqHtml}
+                        </div>
+                    </div>
+                `;
+        },
+
+        toggleFaqAnswer(id) {
+          const answer = document.getElementById(id);
+          const index = id.split("-")[1];
+          const icon = document.getElementById(`faq-icon-${index}`);
+
+          if (answer.style.maxHeight) {
+            answer.style.maxHeight = null;
+            icon.classList.remove("rotate-180");
+          } else {
+            answer.style.maxHeight = answer.scrollHeight + "px";
+            icon.classList.add("rotate-180");
+          }
+        },
+
+        renderHome() {
+          return `
+                    <div class="hero-bg py-24 sm:py-32">
+                        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                            <h1 class="text-4xl sm:text-6xl font-extrabold text-white mb-6 leading-tight">
+                                Master DSA Like Never Before: <br class="hidden sm:block">Step Inside the Concepts with Immersive VR Learning
+                            </h1>
+                            <p class="max-w-3xl text-xl text-gray-300 mb-10">
+                                Concepto is on a mission to revolutionize Data Structures and Algorithms (DSA) education by transforming abstract concepts into tangible, 3D Virtual Reality experiences.
+                            </p>
+                            <div class="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4">
+                                <button class="accent-button text-lg font-bold py-4 px-8 rounded-xl shadow-lg" onclick="app.renderPage('marketplace')">
+                                    Download Now
+                                </button>                            
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+                        <h2 class="text-3xl sm:text-4xl font-bold text-center mb-12 text-white">
+                            The Concepto Advantage: Solving DSA's Hardest Problems
+                        </h2>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                            
+                            <!-- Problem/Solution 1 -->
+                            <div class="bg-card-bg p-6 rounded-xl shadow-xl border-t-4 border-orange-500">
+                                <h3 class="text-xl font-semibold mb-3 text-orange-400">Concept Complexity → Intuitive Immersion</h3>
+                                <p class="text-gray-300">Theoretical explanations make it hard to grasp the why and how data moves. Solution: Step inside the algorithm. See data blocks physically move during a sort.</p>
+                            </div>
+
+                            <!-- Problem/Solution 2 -->
+                            <div class="bg-card-bg p-6 rounded-xl shadow-xl border-t-4 border-orange-500">
+                                <h3 class="text-xl font-semibold mb-3 text-orange-400">Lack of Motivation → Interactive Engagement</h3>
+                                <p class="text-gray-300">Dry textbook and whiteboard examples are unengaging and passive. Solution: Manipulate structures with your own hands. Learn by doing in a virtual sandbox.</p>
+                            </div>
+
+                            <!-- Problem/Solution 3 -->
+                            <div class="bg-card-bg p-6 rounded-xl shadow-xl border-t-4 border-orange-500">
+                                <h3 class="text-xl font-semibold mb-3 text-orange-400">Poor Visualization → True 3D Mastery</h3>
+                                <p class="text-gray-300">Concepts like recursion or tree traversal are impossible to visualize fully in 2D. Solution: Experience depth and hierarchy. Trace a Depth-First Search pathing in real-time 3D.</p>
+                            </div>
+                        </div>
+
+                        <!-- TESTIMONIALS SECTION -->
+                        <div class="mt-16">
+                            <h2 class="text-3xl sm:text-4xl font-bold text-center mb-12 text-white">
+                                What Our Users Say
+                            </h2>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                                <!-- Testimonial 1 -->
+                                <div class="bg-gray-800 p-6 rounded-xl shadow-2xl border border-gray-700">
+                                    <p class="text-lg italic text-gray-300 mb-4">
+                                        "Before Concepto, Linked Lists made no sense. Now, I can literally walk through the pointers in VR. It turned a difficult concept into a visual puzzle I can solve. Highly recommend!"
+                                    </p>
+                                    <p class="font-semibold text-orange-400">- Maria L., Computer Science Student</p>
+                                </div>
+                                <!-- Testimonial 2 -->
+                                <div class="bg-gray-800 p-6 rounded-xl shadow-2xl border border-gray-700">
+                                    <p class="text-lg italic text-gray-300 mb-4">
+                                        "As an instructor, finding effective ways to teach recursion is tough. Using Concepto's 3D tree visualization cut my lecture time in half. My students finally 'get' it."
+                                    </p>
+                                    <p class="font-semibold text-orange-400">- Engr. R. Santos, University Lecturer</p>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- END TESTIMONIALS SECTION -->
+                    </div>
+                `;
+        },
+
+        renderMarketplace() {
+          const searchResults = this.filterLessons(
+            document.getElementById("lesson-search")?.value || ""
+          );
+
+          let lessonHtml = "";
+          const categories = {
+            "Data Structures": [],
+            Algorithms: [],
+          };
+
+          // Group lessons by category
+          searchResults.forEach((lesson) => {
+            categories[lesson.category].push(lesson);
+          });
+
+          // Render groups
+          for (const category in categories) {
+            if (categories[category].length > 0) {
+              lessonHtml += `
+                            <h3 class="text-3xl font-bold text-white mt-12 mb-6 border-b border-gray-700 pb-2">${category}</h3>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+                                ${categories[category]
+                                  .map(
+                                    (lesson) => `
+                                    <div class="bg-card-bg rounded-xl shadow-xl overflow-hidden transform hover:scale-[1.02] transition duration-300 ease-in-out">
+                                        <img src="${lesson.img}" alt="${lesson.name} VR Preview" class="w-full h-40 object-cover opacity-80" onerror="this.onerror=null;this.src='https://placehold.co/400x200/1e293b/fff?text=${lesson.name} VR'">
+                                        <div class="p-6">
+                                            <h4 class="text-xl font-bold text-orange-400 mb-2">${lesson.name}</h4>
+                                            <p class="text-sm text-gray-400 mb-0">${lesson.desc}</p>
+                                            <!-- Individual lesson CTAs removed as requested -->
+                                        </div>
+                                    </div>
+                                `
+                                  )
+                                  .join("")}
+                            </div>
+                        `;
+            }
+          }
+
+          return `
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+                        <h2 class="text-5xl font-extrabold text-white mb-4">Concepto VR Marketplace</h2>
+                        <p class="text-xl text-gray-400 mb-10">This suite grants permanent access to all the 10+ VR Data Structures and Algorithms lessons listed below.</p>
+                        
+                        <!-- Main Product Card -->
+                        <div class="bg-card-bg p-8 rounded-2xl shadow-2xl border-2 border-orange-500/50 flex flex-col lg:flex-row justify-between items-center space-y-6 lg:space-y-0 lg:space-x-12">
+                            <div class="flex-1">
+                                <h3 class="text-3xl sm:text-4xl font-bold text-white mb-2">Concepto VR: Data Structures & Algorithms Suite</h3>
+                                <p class="text-gray-400 text-lg">Gain permanent, full access to all 10+ VR lessons, interactive sandbox environments, and real-world coding challenges. No subscriptions, just mastery.</p>
+                            </div>
+                            <div class="flex-shrink-0 text-center">
+                                <p class="text-gray-300 text-lg mb-1">One-Time Purchase Price</p>
+                                <p class="text-6xl font-extrabold text-orange-500 mb-4">₱300<span class="text-3xl text-gray-300">.00</span></p>
+                                ${
+                                  this.hasPurchased
+                                    ? `<button class="accent-button text-lg font-bold py-3 px-10 rounded-xl opacity-70 cursor-not-allowed" disabled>
+                                        ✅ You Own This
+                                        </button>`
+                                    : `<button class="accent-button text-lg font-bold py-3 px-10 rounded-xl shadow-lg" onclick="app.showModal('buy-modal')">
+                                         Buy Now
+                                        </button>`
+                                }
+                            </div>
+                        </div>
+
+                        <!-- Search Bar -->
+                        <div class="mt-12">
+                            <label for="lesson-search" class="block text-lg font-semibold text-white mb-2">Search Lessons</label>
+                            <div class="relative">
+                                <input type="text" id="lesson-search" placeholder="Search for Stack, Merge Sort, or Data Structures..." 
+                                       class="w-full p-3 pl-10 bg-gray-800 border border-gray-700 rounded-xl text-white focus:ring-orange-500 focus:border-orange-500" 
+                                       oninput="app.renderPage('marketplace')">
+                                <svg class="w-5 h-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                            </div>
+                        </div>
+
+                        <!-- Lesson Listings -->
+                        ${lessonHtml}
+                        
+                    </div>
+                `;
+        },
+
+        renderAboutUs() {
+          return `
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+                        <h2 class="text-5xl font-extrabold text-white mb-6">About Concepto</h2>
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-12">
+                            
+                            <!-- Company Info -->
+                            <div class="lg:col-span-2 space-y-6">
+                                <h3 class="text-3xl font-bold text-orange-400">Our Vision: The Future of Technical Education</h3>
+                                <p class="text-lg text-gray-300">
+                                    Concepto was founded on the belief that the most complex subjects shouldn't require the most abstract forms of teaching. In 2024, our team of seasoned software engineers and educators, frustrated by the limitations of traditional DSA teaching, began developing a truly intuitive VR learning engine.
+                                </p>
+                                <p class="text-lg text-gray-300">
+                                    We are dedicated to removing the barrier of entry for aspiring developers by offering an affordable, single-purchase tool that delivers mastery through genuine, hands-on, 3D immersion. We are proudly based in Ilocos Norte, contributing to the growth of tech education in the Philippines and globally.
+                                </p>
+
+                                <h3 class="text-3xl font-bold text-orange-400 pt-6">Contact & Location</h3>
+                                <p class="text-gray-300">
+                                    Email: support@concepto.ph<br>
+                                    Phone: +63 976032765<br>
+                                    Headquarters: Batac Ilocos, Philippines
+                                </p>
+                            </div>
+                            
+                            <!-- Map Placeholder -->
+                            <div class="lg:col-span-1">
+                                <h3 class="text-2xl font-bold text-white mb-4">Our Office</h3>
+                                <div class="bg-gray-700 h-64 rounded-xl flex items-center justify-center border border-gray-600">
+                                    <p class="text-gray-400">Embedded Map Placeholder</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+        },
+
+        // --- Authentication/Data Functions ---
+        toggleAuthFormMode(mode) {
+          this.authFormMode = mode;
+          this.updateAuthModalContent();
+        },
+
+        async handleSignIn() {
+          const auth = window.firebase?.auth;
+          const email = document.getElementById("auth-email").value;
+          const password = document.getElementById("auth-password").value;
+
+          if (!auth || !email || !password) {
+            this.showAlertBox(
+              "Error",
+              "Please enter both email and password.",
+              "error"
+            );
+            return;
+          }
+
+          try {
+            await signInWithEmailAndPassword(auth, email, password);
+            this.hideModal("auth-modal");
+            // updateAuthUI is triggered by onAuthStateChanged
+            this.showAlertBox(
+              "Success",
+              "Welcome back! You are now signed in.",
+              "success"
+            );
+          } catch (error) {
+            console.error("Sign In Error:", error.code, error.message);
+            let message = "Login failed. Check your credentials.";
+            if (
+              error.code === "auth/user-not-found" ||
+              error.code === "auth/invalid-credential"
+            ) {
+              message = "No account found or invalid credentials.";
+            } else if (error.code === "auth/wrong-password") {
+              message = "Incorrect password.";
+            }
+            this.showAlertBox("Login Error", message, "error");
+          }
+        },
+
+        async handleSignUp() {
+          const auth = window.firebase?.auth;
+          const email = document.getElementById("auth-email").value;
+          const password = document.getElementById("auth-password").value;
+
+          if (!auth || !email || !password || password.length < 6) {
+            this.showAlertBox(
+              "Error",
+              "Please enter a valid email and a password of at least 6 characters.",
+              "error"
+            );
+            return;
+          }
+
+          try {
+            await createUserWithEmailAndPassword(auth, email, password);
+            this.hideModal("auth-modal");
+            // updateAuthUI is triggered by onAuthStateChanged
+            this.showAlertBox(
+              "Success",
+              "Account created! You are now signed in.",
+              "success"
+            );
+          } catch (error) {
+            console.error("Sign Up Error:", error.code, error.message);
+            let message = "Sign up failed.";
+            if (error.code === "auth/email-already-in-use") {
+              message = "This email is already in use. Try logging in.";
+            } else if (error.code === "auth/invalid-email") {
+              message = "The email address is not valid.";
+            }
+            this.showAlertBox("Sign Up Error", message, "error");
+          }
+        },
+
+        updateAuthUI(isAuthenticated) {
+          // isAuthenticated = true only for non-anonymous users
+          const authBtn = document.getElementById("auth-btn");
+
+          if (authBtn) {
+            authBtn.textContent = isAuthenticated
+              ? "My Account"
+              : "Sign In / Sign Up";
+            authBtn.classList.toggle("bg-gray-700", !isAuthenticated);
+            authBtn.classList.toggle("hover:bg-gray-600", !isAuthenticated);
+            authBtn.classList.toggle("bg-orange-500", isAuthenticated);
+            authBtn.classList.toggle("hover:bg-orange-400", isAuthenticated);
+          }
+        },
+
+        updateAuthFooter() {
+          const userIdDisplay = document.getElementById("user-id-display");
+          const auth = window.firebase?.auth;
+
+          if (userIdDisplay && auth?.currentUser) {
+            const user = auth.currentUser;
+            const isRegistered = !user.isAnonymous;
+            const idText = isRegistered ? "User ID" : "Anonymous ID";
+            const currentUserId = user.uid;
+
+            userIdDisplay.innerHTML = `${idText}: <span class="text-orange-300 break-all">${currentUserId}</span>`;
+          }
+        },
+
+        updateAuthModalContent() {
+          const modalContent = document.getElementById("modal-content");
+          const modalTitle = document.getElementById("auth-modal-title");
+          const modalSubtitle = document.getElementById("auth-modal-subtitle");
+          const auth = window.firebase?.auth;
+          const user = auth?.currentUser;
+
+          // Check if user is signed in with email/password
+          const isRegisteredUser = user && !user.isAnonymous;
+
+          if (!modalContent || !modalTitle || !modalSubtitle) return;
+
+          if (isRegisteredUser) {
+            // --- Logged In User View (Registered) ---
+            modalTitle.textContent = "My Account";
+            modalSubtitle.textContent =
+              "Manage your profile and purchase history.";
+            modalContent.innerHTML = `
+                        <p class="text-green-400 mb-4">You are currently logged in.</p>
+                        <p class="text-sm text-gray-400">Email: <span class="text-white">${
+                          user.email || "N/A"
+                        }</span></p>
+                        <p class="text-sm text-gray-400 mb-6">User ID: <span class="text-white break-all">${
+                          user.uid
+                        }</span></p>
+                        <button class="w-full bg-red-600 hover:bg-red-700 text-white font-semibold py-3 rounded-xl transition" onclick="app.signOut()">Sign Out</button>
+                    `;
+          } else {
+            // --- Login/Sign Up Form View (Anonymous or Signed Out) ---
+            const isLogin = this.authFormMode === "login";
+            modalTitle.textContent = isLogin ? "Sign In" : "Create Account";
+            modalSubtitle.textContent = isLogin
+              ? "Access your purchases and saved progress."
+              : "Sign up to start your VR learning journey.";
+
+            modalContent.innerHTML = `
+                        <form onsubmit="event.preventDefault(); ${
+                          isLogin ? "app.handleSignIn()" : "app.handleSignUp()"
+                        }">
+                            <div class="mb-4">
+                                <label for="auth-email" class="block text-sm font-medium text-gray-300 mb-1">Email</label>
+                                <input type="email" id="auth-email" required class="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg text-white focus:ring-orange-500 focus:border-orange-500">
+                            </div>
+                            <div class="mb-6">
+                                <label for="auth-password" class="block text-sm font-medium text-gray-300 mb-1">Password</label>
+                                <input type="password" id="auth-password" required minlength="6" class="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg text-white focus:ring-orange-500 focus:border-orange-500">
+                            </div>
+
+                            <button type="submit" class="w-full accent-button font-semibold py-3 rounded-xl transition mb-4">
+                                ${isLogin ? "Sign In" : "Sign Up"}
+                            </button>
+                        </form>
+                        
+                        <div class="text-center">
+                            <button onclick="app.toggleAuthFormMode('${
+                              isLogin ? "signup" : "login"
+                            }')" class="text-sm text-orange-400 hover:text-orange-300 transition">
+                                ${
+                                  isLogin
+                                    ? "Don't have an account? Sign Up"
+                                    : "Already have an account? Sign In"
+                                }
+                            </button>
+                        </div>
+                    `;
+          }
+        },
+
+        signOut() {
+          const auth = window.firebase?.auth;
+          if (auth) {
+            signOut(auth)
+              .then(() => {
+                this.hideModal("auth-modal");
+                this.showAlertBox(
+                  "Signed Out",
+                  "You have been signed out.",
+                  "success"
+                );
+
+                // --- POST-SIGNOUT DEBUGGING LOG ---
+                const currentState = auth.currentUser;
+                console.warn("------------------------------------------");
+                console.warn("--- POST-SIGNOUT CHECK (MUST BE ANONYMOUS) ---");
+                console.warn(
+                  "Current User (Should be anonymous/null):",
+                  currentState
+                );
+                console.warn(
+                  "Is Anonymous:",
+                  currentState ? currentState.isAnonymous : "N/A"
+                );
+                console.warn("------------------------------------------");
+                // ------------------------------------
+
+                // onAuthStateChanged should now fire and update the UI
+              })
+              .catch((e) => {
+                console.error("Sign Out Error:", e);
+                this.showAlertBox("Error", "Failed to sign out.", "error");
+              });
+          }
+        },
+
+        updatePurchaseStatus(status) {
+          this.hasPurchased = status;
+          this.renderPage(this.currentPage);
+        },
+
+        async handleMockPurchase() {
+          this.hideModal("buy-modal");
+
+          const { db, getUserId, getAppId } = window.firebase || {};
+
+          if (!db || !getUserId || !getAppId) {
+            this.showAlertBox(
+              "Error",
+              "Firebase is not initialized or user data is missing. Please sign in.",
+              "error"
+            );
+            return;
+          }
+
+          const auth = window.firebase?.auth;
+          if (!auth?.currentUser || auth.currentUser.isAnonymous) {
+            this.showAlertBox(
+              "Action Required",
+              "Please sign in or create an account before purchasing.",
+              "error"
+            );
+            return;
+          }
+
+          const appId = getAppId();
+          const userId = getUserId();
+
+          // Simulate payment success and record purchase in Firestore
+          const collectionPath = `artifacts/${appId}/users/${userId}/purchases`;
+          const purchaseRef = doc(
+            collection(db, collectionPath),
+            "concepto_dsa_app"
+          );
+
+          try {
+            await setDoc(purchaseRef, {
+              appName: "Concepto VR: DSA Suite",
+              pricePHP: 4999.0,
+              purchaseDate: new Date().toISOString(),
+              status: "COMPLETED",
+            });
+
+            this.hasPurchased = true;
+            this.renderPage("marketplace");
+
+            this.showAlertBox(
+              "Purchase Successful!",
+              "Thank you! You now have permanent access to the Concepto VR DSA Suite. Check your My Account section for download links.",
+              "success"
+            );
+          } catch (e) {
+            console.error("Error setting mock purchase document: ", e);
+            this.showAlertBox(
+              "Transaction Failed",
+              "Could not record purchase. Please try again later.",
+              "error"
+            );
+          }
+        },
+
+        // --- Helper Functions (omitted for brevity) ---
+        filterLessons(searchTerm) {
+          const term = searchTerm.toLowerCase();
+          if (!term) return lessonData;
+          return lessonData.filter(
+            (lesson) =>
+              lesson.name.toLowerCase().includes(term) ||
+              lesson.category.toLowerCase().includes(term) ||
+              lesson.desc.toLowerCase().includes(term)
+          );
+        },
+
+        showAlertBox(title, message, type) {
+          const container = document.getElementById("app-content");
+          if (!container) return;
+
+          const alertBox = document.createElement("div");
+          let bgColor, icon;
+
+          if (type === "success") {
+            bgColor = "bg-green-600";
+            icon = `<svg class="w-6 h-6 mr-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path></svg>`;
+          } else if (type === "error") {
+            bgColor = "bg-red-600";
+            icon = `<svg class="w-6 h-6 mr-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"></path></svg>`;
+          }
+
+          alertBox.className = `fixed top-20 right-5 z-[101] p-4 rounded-xl shadow-2xl text-white max-w-sm ${bgColor} flex items-center transform transition duration-500 ease-in-out opacity-0`;
+          alertBox.innerHTML = `
+                    ${icon}
+                    <div>
+                        <p class="font-bold">${title}</p>
+                        <p class="text-sm">${message}</p>
+                    </div>
+                `;
+
+          container.appendChild(alertBox);
+          // Animate in
+          setTimeout(() => {
+            alertBox.style.opacity = "1";
+            alertBox.style.transform = "translateY(0)";
+          }, 10);
+
+          // Animate out
+          setTimeout(() => {
+            alertBox.style.opacity = "0";
+            alertBox.style.transform = "translateY(-20px)";
+            setTimeout(() => alertBox.remove(), 500);
+          }, 4000);
+        },
+      };
+
+      // Initialize App on load
+      window.app = app;
+      document.addEventListener("DOMContentLoaded", () => {
+        app.renderPage("home");
+        app.updateAuthFooter();
+
+        // Handle navigation links
+        document.querySelectorAll("a[data-page]").forEach((link) => {
+          link.addEventListener("click", (e) => {
+            e.preventDefault();
+            app.renderPage(e.target.getAttribute("data-page"));
+          });
+        });
+      });
+    </script>
+  </body>
+</html>
